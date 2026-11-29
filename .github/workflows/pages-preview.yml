@@ -1,4 +1,4 @@
-name: Publish isolated CMS test preview
+name: Publish CMS test preview
 
 on:
   push:
@@ -28,6 +28,10 @@ jobs:
         with:
           node-version: '20'
           cache: npm
+      - name: Check admin and content data
+        run: |
+          node --check public/admin/admin.js
+          for f in src/data/*.json; do node -e "JSON.parse(require('fs').readFileSync('$f','utf8'))" || { echo "Neplatný JSON: $f"; exit 1; }; done
       - name: Install
         run: npm ci
       - name: Build Astro test site
