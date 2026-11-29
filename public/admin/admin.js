@@ -84,6 +84,7 @@
     search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17v.5"/>',
     undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
   };
   function icon(name, cls = "") {
     const s = h("span", { class: "ico " + cls, "aria-hidden": "true" });
@@ -611,8 +612,9 @@
     };
     const onKey = e => { if (e.key === "Escape" && dismissable) close(); };
     const box = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": title || "" },
-      h("div", { class: "sheet-grip" }),
-      title && h("h2", { class: "sheet-title" }, title),
+      h("div", { class: "sheet-head" },
+        h("h2", { class: "sheet-title" }, title || ""),
+        dismissable && h("button", { class: "sheet-close", type: "button", "aria-label": "Zavřít", onClick: () => close() }, icon("close"))),
       text && h("p", { class: "sheet-text" }, text),
       content,
       actions.length && h("div", { class: "sheet-actions" }, actions.map(a =>
