@@ -31,6 +31,7 @@ jobs:
       - name: Check admin and content data
         run: |
           node --check public/admin/admin.js
+          node --check public/admin/config.js
           for f in src/data/*.json; do node -e "JSON.parse(require('fs').readFileSync('$f','utf8'))" || { echo "Neplatný JSON: $f"; exit 1; }; done
       - name: Install
         run: npm ci

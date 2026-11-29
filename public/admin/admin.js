@@ -1,6 +1,8 @@
 /*
  * Webyss Admin – jednoduchá správa obsahu webu.
  *
+ * Správa webu běží přímo na stránce webu (src/pages/admin/index.astro): klient klepne na
+ * text nebo fotku a upraví je. Místa k úpravě označují atributy data-cms-* v šabloně.
  * Bez build kroku a bez závislostí. Obsah webu je v JSON souborech (src/data/*.json),
  * fotky v public/images. Přihlášení: DecapBridge (PKCE), zápis: DecapBridge git gateway
  * (stejné GitHub API, jaké používá Decap CMS). Každé uložení = jeden commit,
@@ -14,7 +16,7 @@
   const SITE_ROOT = new URL("../", location.href);
   const FILES = ["gallery", "home", "about", "services", "contact"];
   const SECTION = { gallery: "Fotky", home: "Úvod", about: "O mně", services: "Služby", contact: "Kontakt" };
-  const ROUTE = { gallery: "#/fotky", home: "#/uvod", about: "#/o-mne", services: "#/sluzby", contact: "#/kontakt" };
+  const ANCHOR = { gallery: "#realizace", home: "#uvod", about: "#o-mne", services: "#sluzby", contact: "#kontakt" };
   const AUTH_KEY = "webyss-auth";
   const DRAFT_KEY = "webyss-draft-v1";
   const PKCE_KEY = "webyss-pkce";
@@ -34,7 +36,6 @@
 
   // ------------------------------------------------------------------ utility
 
-  const app = document.getElementById("app");
   let uidCounter = 0;
   const uid = () => "f" + (++uidCounter);
 
@@ -78,6 +79,11 @@
     star: '<path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2 8 13.7 4 9.8 9.6 9z"/>',
     gallerypick: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    pencil: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17v.5"/>',
+    undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',
   };
   function icon(name, cls = "") {
     const s = h("span", { class: "ico " + cls, "aria-hidden": "true" });
@@ -585,15 +591,15 @@
   // ------------------------------------------------------------------ společné části UI
 
   function toast(message, kind = "") {
-    const t = h("div", { class: "toast " + kind, role: "status" }, kind === "ok" ? icon("check") : null, message);
+    const t = h("div", { class: "cms-ui toast " + kind, role: "status" }, kind === "ok" ? icon("check") : null, message);
     document.body.append(t);
     requestAnimationFrame(() => t.classList.add("is-in"));
     setTimeout(() => { t.classList.remove("is-in"); setTimeout(() => t.remove(), 300); }, 3600);
   }
 
   // Spodní panel (sheet). Vrací { close, box }.
-  function sheet({ title, text, content, actions = [], dismissable = true, onClose }) {
-    const backdrop = h("div", { class: "sheet-backdrop" });
+  function sheet({ title, text, content, actions = [], dismissable = true, onClose, top = false }) {
+    const backdrop = h("div", { class: "cms-ui sheet-backdrop" + (top ? " is-top" : "") });
     let closed = false;
     const close = () => {
       if (closed) return;
@@ -633,51 +639,6 @@
     });
   }
 
-  function autosize(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; }
-
-  function field({ label, hint, obj, key, multiline = false, rows = 3, type = "text", inputmode, placeholder }) {
-    const id = uid();
-    const input = multiline
-      ? h("textarea", { id, rows, placeholder })
-      : h("input", { id, type, inputmode, placeholder, autocomplete: "off", autocapitalize: type === "email" ? "off" : null, spellcheck: type === "text" ? "true" : "false" });
-    input.value = obj[key] == null ? "" : obj[key];
-    input.addEventListener("input", () => {
-      obj[key] = input.value;
-      if (multiline) autosize(input);
-      changed();
-    });
-    if (multiline) requestAnimationFrame(() => autosize(input));
-    return h("div", { class: "field" }, h("label", { for: id }, label), hint && h("p", { class: "hint" }, hint), input);
-  }
-
-  function imageField({ label, hint, obj, key }) {
-    const preview = h("div", { class: "image-field-preview" });
-    const paint = () => {
-      preview.replaceChildren(obj[key] ? imgEl(obj[key], label) : h("div", { class: "image-empty" }, icon("camera"), "Bez fotky"));
-    };
-    paint();
-    const picker = filePicker({
-      onFiles: async ([file]) => {
-        preview.classList.add("is-busy");
-        try {
-          obj[key] = await addImageFile(file);
-          changed();
-          paint();
-        } catch (e) { toast(e.message, "err"); }
-        preview.classList.remove("is-busy");
-      },
-    });
-    return h("div", { class: "field" },
-      h("label", null, label),
-      hint && h("p", { class: "hint" }, hint),
-      h("div", { class: "image-field" },
-        preview,
-        h("div", { class: "image-field-actions" },
-          h("button", { class: "btn btn-soft", type: "button", onClick: () => picker.click() }, icon("camera"), "Nahrát novou"),
-          h("button", { class: "btn btn-soft", type: "button", onClick: () => chooseExisting(path => { obj[key] = path; changed(); paint(); }) }, icon("gallerypick"), "Vybrat z webu"),
-          picker)));
-  }
-
   function chooseExisting(onPick) {
     const grid = h("div", { class: "pick-grid" }, h("div", { class: "pick-loading" }, h("span", { class: "spinner" }), "Načítám fotky…"));
     const s = sheet({ title: "Vyberte fotku", text: "Fotky, které už jsou na webu nahrané.", content: grid, actions: [{ label: "Zavřít" }] });
@@ -689,273 +650,431 @@
     }).catch(() => grid.replaceChildren(h("p", { class: "sheet-text" }, "Fotky se nepodařilo načíst.")));
   }
 
-  function listEditor({ items, label, addLabel, placeholder, multiline = false }) {
-    const wrap = h("div", { class: "list-editor" });
-    const paint = () => {
-      wrap.replaceChildren(
-        ...items.map((_, i) => {
-          const id = uid();
-          const input = multiline ? h("textarea", { id, rows: 3, placeholder }) : h("input", { id, type: "text", placeholder });
-          input.value = items[i];
-          input.setAttribute("aria-label", label + " " + (i + 1));
-          input.addEventListener("input", () => { items[i] = input.value; if (multiline) autosize(input); changed(); });
-          if (multiline) requestAnimationFrame(() => autosize(input));
-          return h("div", { class: "list-row" },
-            input,
-            h("button", { class: "icon-btn", type: "button", "aria-label": "Smazat", onClick: () => { items.splice(i, 1); changed(); paint(); } }, icon("trash")));
-        }),
-        h("button", { class: "btn btn-soft btn-small", type: "button", onClick: () => { items.push(""); changed(); paint(); wrap.querySelectorAll("input,textarea")[items.length - 1]?.focus(); } }, icon("plus"), addLabel));
+  function autosize(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; }
+
+  // ------------------------------------------------------------------ vazba obsahu na stránku (atributy data-cms-*)
+
+  const PLACEHOLDER_IMG = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="100%" height="100%" fill="#e7e1d8"/>' +
+    '<text x="50%" y="50%" font-family="sans-serif" font-size="38" fill="#8a7f73" text-anchor="middle" dominant-baseline="middle">Klepněte a vyberte fotku</text></svg>');
+
+  let editing = false;
+
+  const getAt = path => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), state.data);
+  function setAt(path, value) {
+    const keys = path.split(".");
+    const last = keys.pop();
+    const parent = getAt(keys.join("."));
+    if (parent != null) parent[last] = value;
+  }
+  const absPath = (attr, base) => attr === "." ? base : attr.startsWith(".") ? base + attr : attr;
+  const ownedBy = (el, scopeItem) => el.closest("[data-cms-item]") === scopeItem;
+  function within(scope, sel) {
+    const list = [...scope.querySelectorAll(sel)];
+    if (scope.matches && scope.matches(sel)) list.unshift(scope);
+    return list;
+  }
+  const digits = v => String(v || "").replace(/\D/g, "");
+
+  // Přestaví seznamy (fotky, služby, odstavce…) podle dat a přiřadí každému prvku cestu v datech.
+  function renderScope(scope, base, scopeItem) {
+    for (const list of within(scope, "[data-cms-list]").filter(el => ownedBy(el, scopeItem))) {
+      const path = absPath(list.dataset.cmsList, base);
+      list.dataset.cmsPath = path;
+      const arr = Array.isArray(getAt(path)) ? getAt(path) : [];
+      const proto = list.querySelector(":scope > template[data-cms-proto]");
+      if (!proto) continue;
+      list.querySelectorAll(":scope > [data-cms-item]").forEach(n => n.remove());
+      arr.forEach((_, i) => {
+        const node = proto.content.firstElementChild.cloneNode(true);
+        node.dataset.cmsItemPath = path + "." + i;
+        node.dataset.index = String(i);
+        list.insertBefore(node, proto);
+        renderScope(node, path + "." + i, node);
+      });
+    }
+    const bind = (sel, attr, key = "cmsPath") => {
+      for (const el of within(scope, sel).filter(el => ownedBy(el, scopeItem))) el.dataset[key] = absPath(el.dataset[attr], base);
     };
-    paint();
-    return h("div", { class: "field" }, h("label", null, label), wrap);
+    bind("[data-cms-text]", "cmsText");
+    bind("[data-cms-img]", "cmsImg");
+    bind("[data-cms-tel]", "cmsTel", "cmsLink");
+    bind("[data-cms-wa]", "cmsWa", "cmsLink");
+    bind("[data-cms-mailto]", "cmsMailto", "cmsLink");
   }
 
-  function more(title, ...children) {
-    return h("details", { class: "more" }, h("summary", null, title), h("div", { class: "more-body" }, children));
+  function setImg(img, path) {
+    if (!path) {
+      img.onerror = null;
+      img.src = PLACEHOLDER_IMG;
+      img.dataset.empty = "1";
+      return;
+    }
+    delete img.dataset.empty;
+    const src = imageSrc(path);
+    if (img.getAttribute("src") !== src) {
+      img.onerror = () => { img.onerror = null; imageFallback(img, path); };
+      img.src = src;
+    }
   }
 
-  // ------------------------------------------------------------------ obrazovky
-
-  function topbar(title, back = true) {
-    return h("header", { class: "topbar" },
-      back ? h("a", { class: "topbar-back", href: "#/" }, icon("back"), "Přehled")
-        : h("div", { class: "brand" }, h("span", { class: "brand-mark" }, "W"), h("span", { class: "brand-name" }, "Webyss", h("b", null, " Admin"))),
-      back && h("h1", { class: "topbar-title" }, title),
-      h("a", { class: "topbar-site", href: SITE_ROOT.href, target: "_blank", rel: "noopener" }, "Web", icon("ext")));
+  function paintValues(filterPath) {
+    const match = el => !filterPath || el.dataset.cmsPath === filterPath || el.dataset.cmsLink === filterPath;
+    for (const el of document.querySelectorAll("[data-cms-text][data-cms-path]")) {
+      if (!match(el)) continue;
+      const v = getAt(el.dataset.cmsPath);
+      el.textContent = v == null ? "" : String(v);
+    }
+    for (const img of document.querySelectorAll("img[data-cms-img][data-cms-path]")) {
+      if (match(img)) setImg(img, getAt(img.dataset.cmsPath));
+    }
+    for (const a of document.querySelectorAll("[data-cms-link]")) {
+      if (!match(a)) continue;
+      const v = getAt(a.dataset.cmsLink);
+      if (a.hasAttribute("data-cms-tel")) a.href = "tel:" + String(v || "").replace(/[^+\d]/g, "");
+      else if (a.hasAttribute("data-cms-wa")) a.href = "https://wa.me/" + digits(v);
+      else if (a.hasAttribute("data-cms-mailto")) a.href = "mailto:" + String(v || "").trim();
+    }
+    if (!filterPath || filterPath === "home.seo_title") document.title = "Správa webu · " + (state.data.home.brand || CFG.siteName);
   }
 
-  function screenHome() {
-    const d = state.data;
-    const imgs = d.gallery.images || [];
-    const rows = [
-      ["home", "type", "Úvod webu", "Hlavní nadpis a úvodní fotka"],
-      ["services", "tools", "Služby", (d.services.items || []).length + " " + plural((d.services.items || []).length, "služba", "služby", "služeb")],
-      ["about", "user", "O mně", "Představení a fotka"],
-      ["contact", "phone", "Kontakt", d.contact.phone_display || "Telefon, e-mail, adresa"],
-    ];
-    const quickPicker = filePicker({ multiple: true, onFiles: files => { location.hash = ROUTE.gallery; render(); uploadToGallery(files); } });
-    return h("div", { class: "screen" },
-      topbar("", false),
-      h("section", { class: "hello" },
-        CFG.isTest && h("span", { class: "tag" }, "Testovací verze"),
-        h("h1", null, "Dobrý den" + (state.user && state.user.first ? ", " + state.user.first : "") + "!"),
-        h("p", null, "Co chcete na webu ", h("b", null, CFG.siteName), " upravit?")),
-      h("section", { class: "gallery-card" },
-        h("a", { class: "gallery-card-link", href: ROUTE.gallery },
-          h("div", { class: "gallery-card-photos" }, imgs.slice(0, 3).map(p => imgEl(p))),
-          h("div", { class: "gallery-card-body" },
-            h("h2", null, "Fotky realizací", isDirty("gallery") && h("span", { class: "dot", title: "Neuloženo" })),
-            h("p", null, imgs.length + " " + plural(imgs.length, "fotka", "fotky", "fotek") + " na webu · řazení a mazání"))),
-        h("button", { class: "btn btn-primary btn-big", type: "button", onClick: () => quickPicker.click() }, icon("camera"), "Přidat fotky z realizace"),
-        quickPicker),
-      h("nav", { class: "menu" }, rows.map(([name, ic, title, sub]) =>
-        h("a", { class: "menu-row", href: ROUTE[name] },
-          h("span", { class: "menu-ico" }, icon(ic)),
-          h("span", { class: "menu-text" }, h("b", null, title, isDirty(name) && h("span", { class: "dot", title: "Neuloženo" })), h("small", null, sub)),
-          icon("right", "menu-arrow")))),
-      h("footer", { class: "foot" },
-        h("p", null, "Přihlášen(a): ", h("b", null, state.user ? (state.user.email || state.user.name) : "")),
-        h("button", { class: "btn btn-link", type: "button", onClick: logout }, icon("logout"), "Odhlásit se")));
+  function fullRender() {
+    renderScope(document.body, "", null);
+    paintValues();
+    decorate();
   }
 
-  // --- fotky
-  let galleryGrid = null;
-  function paintGalleryGrid() {
-    if (!galleryGrid) return;
-    const list = state.data.gallery.images;
-    galleryGrid.replaceChildren(...list.map((path, i) => {
-      const isNew = state.pending.has(path);
-      const move = (to) => { const [x] = list.splice(i, 1); list.splice(to, 0, x); changed(); paintGalleryGrid(); };
-      return h("figure", { class: "tile" + (isNew ? " is-new" : "") },
-        h("button", { class: "tile-img", type: "button", "aria-label": "Zvětšit fotku " + (i + 1), onClick: () => showPhoto(i) }, imgEl(path, "Fotka " + (i + 1))),
-        h("span", { class: "tile-no" }, i === 0 ? icon("star") : null, String(i + 1)),
-        isNew && h("span", { class: "tile-new" }, "Nová"),
-        h("figcaption", { class: "tile-bar" },
-          h("button", { class: "icon-btn", type: "button", "aria-label": "Posunout dopředu", disabled: i === 0, onClick: () => move(i - 1) }, icon("left")),
-          h("button", { class: "icon-btn icon-btn-danger", type: "button", "aria-label": "Odebrat fotku", onClick: () => removePhoto(i) }, icon("trash")),
-          h("button", { class: "icon-btn", type: "button", "aria-label": "Posunout dozadu", disabled: i === list.length - 1, onClick: () => move(i + 1) }, icon("right"))));
-    }));
-    if (!list.length) galleryGrid.append(h("p", { class: "empty" }, "Zatím tu nejsou žádné fotky. Přidejte první tlačítkem nahoře."));
-    const count = document.getElementById("gallery-count");
-    if (count) count.textContent = list.length + " " + plural(list.length, "fotka", "fotky", "fotek");
-  }
-  async function removePhoto(i) {
-    const ok = await ask({ title: "Odebrat fotku z webu?", text: "Fotka zmizí z galerie po uložení. Dokud neuložíte, můžete to vrátit.", ok: "Odebrat", danger: true });
-    if (!ok) return;
-    state.data.gallery.images.splice(i, 1);
-    changed();
-    paintGalleryGrid();
-  }
-  function showPhoto(i) {
-    const list = state.data.gallery.images;
-    const s = sheet({
-      title: "Fotka " + (i + 1) + " z " + list.length,
-      content: h("div", { class: "photo-view" }, imgEl(list[i])),
-      actions: [
-        i > 0 && { label: "Dát na první místo", kind: "btn-soft", onClick: () => { const [x] = list.splice(i, 1); list.unshift(x); changed(); paintGalleryGrid(); toast("Fotka je teď první."); } },
-        { label: "Zavřít" },
-      ].filter(Boolean),
+  // Tlačítka a štítky správy webu vložené přímo do stránky.
+  function decorate() {
+    document.querySelectorAll(".cms-inline").forEach(n => n.remove());
+    if (!editing) return;
+
+    for (const area of document.querySelectorAll("[data-cms-img-area]")) {
+      const img = area.querySelector("img[data-cms-img][data-cms-path]");
+      if (!img) continue;
+      const item = area.closest("[data-cms-gallery] > [data-cms-item]");
+      if (item) {
+        const i = Number(item.dataset.index);
+        const isNew = state.pending.has(getAt(img.dataset.cmsPath));
+        item.classList.toggle("cms-new", isNew);
+        area.append(h("span", { class: "cms-inline cms-num" }, String(i + 1)));
+        if (isNew) area.append(h("span", { class: "cms-inline cms-new-tag" }, "Nová"));
+        area.append(h("button", { class: "cms-inline cms-photo-badge is-small", type: "button", "aria-label": "Upravit fotku " + (i + 1), onClick: () => editImage(img) }, icon("pencil")));
+      } else {
+        area.append(h("button", { class: "cms-inline cms-photo-badge", type: "button", onClick: () => editImage(img) }, icon("camera"), "Změnit fotku"));
+      }
+    }
+
+    for (const list of document.querySelectorAll("[data-cms-list][data-cms-path]")) {
+      const path = list.dataset.cmsPath;
+      if (list.hasAttribute("data-cms-gallery")) {
+        const picker = filePicker({ multiple: true, onFiles: addGalleryPhotos });
+        list.before(h("div", { class: "cms-inline cms-gallery-add" },
+          h("button", { class: "btn btn-primary btn-big", type: "button", onClick: () => picker.click() }, icon("camera"), "Přidat fotky z realizace"),
+          h("p", null, "Na fotku klepněte, když ji chcete posunout nebo odebrat."),
+          picker));
+        continue;
+      }
+      if (list.dataset.cmsAdd) {
+        list.after(h("div", { class: "cms-inline cms-add-wrap" },
+          h("button", { class: "cms-add", type: "button", onClick: () => addListItem(list) }, icon("plus"), list.dataset.cmsAdd)));
+      }
+    }
+
+    for (const card of document.querySelectorAll('[data-cms-list="services.items"] > [data-cms-item]')) {
+      const i = Number(card.dataset.index);
+      const items = state.data.services.items;
+      const move = to => { const [x] = items.splice(i, 1); items.splice(to, 0, x); changed(); fullRender(); };
+      const body = card.querySelector(".p-8") || card;
+      body.append(h("div", { class: "cms-inline cms-item-tools" },
+        h("button", { class: "icon-btn", type: "button", "aria-label": "Posunout dopředu", disabled: i === 0, onClick: () => move(i - 1) }, icon("left")),
+        h("button", { class: "icon-btn", type: "button", "aria-label": "Posunout dozadu", disabled: i === items.length - 1, onClick: () => move(i + 1) }, icon("right")),
+        h("button", { class: "btn btn-danger-soft btn-small", type: "button", onClick: async () => {
+          const name = items[i].title || "služba " + (i + 1);
+          if (await ask({ title: "Smazat službu „" + name + "“?", text: "Služba zmizí z webu, až změny uložíte.", ok: "Smazat službu", danger: true })) {
+            items.splice(i, 1); changed(); fullRender();
+          }
+        } }, icon("trash"), "Smazat službu")));
+    }
+
+    document.querySelectorAll("#kontakt form").forEach(f => {
+      f.setAttribute("inert", "");
+      f.parentElement.classList.add("cms-form-demo");
     });
-    return s;
   }
-  async function uploadToGallery(files) {
+
+  function addListItem(list) {
+    const path = list.dataset.cmsPath;
+    let arr = getAt(path);
+    if (!Array.isArray(arr)) { arr = []; setAt(path, arr); }
+    const blank = list.dataset.cmsNew ? JSON.parse(list.dataset.cmsNew) : "";
+    arr.push(blank);
+    changed();
+    fullRender();
+    const items = list.querySelectorAll(":scope > [data-cms-item]");
+    const node = items[items.length - 1];
+    if (!node) return;
+    node.scrollIntoView({ behavior: "smooth", block: "center" });
+    const text = node.matches("[data-cms-text]") ? node : node.querySelector("[data-cms-text][data-cms-path]");
+    if (text) setTimeout(() => editText(text, { isNew: true }), 350);
+  }
+
+  // ------------------------------------------------------------------ úpravy po klepnutí
+
+  function stop(e) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
+
+  document.addEventListener("click", e => {
+    if (!editing) return;
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    if (t.closest(".cms-ui, .cms-inline")) return;
+    const text = t.closest("[data-cms-text][data-cms-path]");
+    if (text) { stop(e); editText(text); return; }
+    const area = t.closest("[data-cms-img-area]");
+    const img = area && area.querySelector("img[data-cms-img][data-cms-path]");
+    if (img) { stop(e); editImage(img); return; }
+    const link = t.closest("a[href]");
+    if (link && !link.getAttribute("href").startsWith("#")) {
+      stop(e);
+      toast("Ve správě webu se odkazy neotevírají.");
+    }
+  }, true);
+
+  function markEditing(el) {
+    document.querySelectorAll(".cms-editing").forEach(n => n.classList.remove("cms-editing"));
+    if (el) el.classList.add("cms-editing");
+  }
+
+  function keepVisibleBelow(box, el) {
+    requestAnimationFrame(() => {
+      const limit = box.getBoundingClientRect().bottom + 16;
+      const r = el.getBoundingClientRect();
+      if (r.top < limit || r.bottom > window.innerHeight - 40) window.scrollBy({ top: r.top - limit - 8, behavior: "smooth" });
+    });
+  }
+
+  function listInfo(path) {
+    const m = path.match(/^(.*)\.(\d+)$/);
+    if (!m || !Array.isArray(getAt(m[1]))) return null;
+    return { listPath: m[1], index: Number(m[2]) };
+  }
+
+  function editText(el, { isNew = false } = {}) {
+    const path = el.dataset.cmsPath;
+    const label = el.dataset.cmsLabel || "Text";
+    const value = getAt(path) == null ? "" : String(getAt(path));
+    const multiline = el.hasAttribute("data-cms-multiline") || value.length > 70;
+    const type = el.dataset.cmsType;
+    const input = multiline
+      ? h("textarea", { rows: 3, class: "cms-input" })
+      : h("input", { type: type === "email" ? "email" : type === "tel" ? "tel" : "text", class: "cms-input", inputmode: type === "tel" ? "tel" : null, autocomplete: "off" });
+    input.value = value;
+    input.addEventListener("input", () => {
+      setAt(path, input.value);
+      paintValues(path);
+      if (multiline) autosize(input);
+      changed();
+    });
+    input.addEventListener("keydown", e => { if (e.key === "Enter" && !multiline) { e.preventDefault(); s.close(); } });
+    const deletable = el.dataset.cmsText === "." && listInfo(path);
+    const hint = type === "tel" ? "Tlačítka Zavolat a WhatsApp se nastaví podle tohoto čísla."
+      : type === "email" ? "Na tento e-mail chodí i poptávky z formuláře." : null;
+    markEditing(el);
+    const actions = [{ label: "Hotovo", kind: "btn-primary" }];
+    if (deletable) {
+      actions.push({ label: "Smazat " + label.toLowerCase(), kind: "btn-danger-soft", onClick: () => {
+        const { listPath, index } = listInfo(path);
+        getAt(listPath).splice(index, 1);
+        changed();
+        fullRender();
+        toast("Smazáno.");
+      } });
+    }
+    const s = sheet({
+      top: true,
+      title: (isNew ? "Nový text: " : "") + label,
+      content: h("div", { class: "cms-field" }, hint && h("p", { class: "cms-hint" }, hint), input),
+      actions,
+      onClose: () => {
+        markEditing(null);
+        if (deletable && !String(getAt(path) || "").trim() && listInfo(path)) {
+          const { listPath, index } = listInfo(path);
+          getAt(listPath).splice(index, 1);
+          changed();
+          fullRender();
+        }
+      },
+    });
+    keepVisibleBelow(s.box, el);
+    setTimeout(() => {
+      input.focus();
+      if (multiline) autosize(input);
+      try { input.setSelectionRange(input.value.length, input.value.length); } catch {}
+    }, 60);
+  }
+
+  function editImage(img) {
+    const path = img.dataset.cmsPath;
+    const label = img.dataset.cmsLabel || "Fotka";
+    const galleryItem = img.closest("[data-cms-gallery] > [data-cms-item]");
+    const preview = h("div", { class: "cms-photo-preview" });
+    const paintPreview = () => preview.replaceChildren(getAt(path) ? imgEl(getAt(path), label) : h("div", { class: "cms-photo-empty" }, icon("camera"), "Zatím bez fotky"));
+    paintPreview();
+    let s = null;
+    const setPhoto = newPath => {
+      setAt(path, newPath);
+      changed();
+      paintValues(path);
+      decorate();
+      paintPreview();
+      toast("Fotka vyměněna. Nezapomeňte uložit.");
+    };
+    const picker = filePicker({
+      onFiles: async ([file]) => {
+        preview.classList.add("is-busy");
+        try { setPhoto(await addImageFile(file)); s.close(); }
+        catch (e) { toast(e.message, "err"); }
+        preview.classList.remove("is-busy");
+      },
+    });
+    const buttons = [
+      h("button", { class: "btn btn-primary", type: "button", onClick: () => picker.click() }, icon("camera"), galleryItem ? "Vyměnit za jinou fotku" : "Nahrát novou fotku"),
+      h("button", { class: "btn btn-soft", type: "button", onClick: () => chooseExisting(p => { setPhoto(p); s.close(); }) }, icon("gallerypick"), "Vybrat z fotek na webu"),
+    ];
+    let extra = null;
+    if (galleryItem) {
+      const list = state.data.gallery.images;
+      const i = Number(galleryItem.dataset.index);
+      const move = to => { const [x] = list.splice(i, 1); list.splice(to, 0, x); changed(); fullRender(); s.close(); toast(to === 0 ? "Fotka je teď první." : "Fotka posunuta."); };
+      extra = h("div", { class: "cms-photo-tools" },
+        h("p", { class: "cms-hint" }, "Fotka " + (i + 1) + " z " + list.length + (i === 0 ? " – na webu je úplně první." : ".")),
+        h("div", { class: "cms-row" },
+          h("button", { class: "btn btn-ghost", type: "button", disabled: i === 0, onClick: () => move(i - 1) }, icon("left"), "Dopředu"),
+          h("button", { class: "btn btn-ghost", type: "button", disabled: i === list.length - 1, onClick: () => move(i + 1) }, "Dozadu", icon("right"))),
+        i > 1 && h("button", { class: "btn btn-ghost", type: "button", onClick: () => move(0) }, icon("star"), "Dát na první místo"),
+        h("button", { class: "btn btn-danger-soft", type: "button", onClick: async () => {
+          s.close();
+          if (await ask({ title: "Odebrat fotku z webu?", text: "Fotka zmizí z galerie, až změny uložíte.", ok: "Odebrat fotku", danger: true })) {
+            list.splice(i, 1); changed(); fullRender(); toast("Fotka odebrána. Nezapomeňte uložit.");
+          }
+        } }, icon("trash"), "Odebrat z galerie"));
+    }
+    markEditing(img.closest("[data-cms-img-area]"));
+    s = sheet({
+      title: galleryItem ? "Fotka z realizací" : label,
+      content: h("div", { class: "cms-photo-sheet" }, preview, h("div", { class: "cms-stack" }, buttons, picker), extra),
+      actions: [{ label: "Zavřít" }],
+      onClose: () => markEditing(null),
+    });
+  }
+
+  async function addGalleryPhotos(files) {
     const list = state.data.gallery.images;
-    const busy = h("div", { class: "upload-busy" }, h("span", { class: "spinner" }), "Připravuji fotky…");
-    const holder = document.getElementById("upload-status");
-    if (holder) holder.replaceChildren(busy);
+    const busy = toastBusy(files.length > 1 ? "Připravuji fotky…" : "Připravuji fotku…");
     let added = 0;
     for (const [n, file] of files.entries()) {
-      busy.lastChild.textContent = files.length > 1 ? "Připravuji fotky (" + (n + 1) + " z " + files.length + ")…" : "Připravuji fotku…";
+      if (files.length > 1) busy.set("Připravuji fotky (" + (n + 1) + " z " + files.length + ")…");
       try {
-        const path = await addImageFile(file);
-        list.splice(added, 0, path);
+        list.splice(added, 0, await addImageFile(file));
         added++;
-        changed();
-        paintGalleryGrid();
       } catch (e) { toast(e.message, "err"); }
     }
-    busy.remove();
-    if (added) toast(added === 1 ? "Fotka je přidaná. Nezapomeňte uložit." : added + " " + plural(added, "fotka", "fotky", "fotek") + " přidáno. Nezapomeňte uložit.");
-  }
-  function screenGallery() {
-    const g = state.data.gallery;
-    const picker = filePicker({ multiple: true, onFiles: uploadToGallery });
-    galleryGrid = h("div", { class: "tiles" });
-    const view = h("div", { class: "screen" },
-      topbar("Fotky realizací"),
-      h("section", { class: "intro" },
-        h("p", null, "Nové fotky se přidají na začátek. První fotka je na webu nahoře vlevo. Pořadí měníte šipkami."),
-        h("button", { class: "btn btn-primary btn-big", type: "button", onClick: () => picker.click() }, icon("camera"), "Přidat fotky"),
-        picker,
-        h("div", { id: "upload-status" }),
-        h("p", { class: "count", id: "gallery-count" })),
-      galleryGrid,
-      h("section", { class: "card" },
-        more("Nadpis a text nad galerií",
-          field({ label: "Nadpis", obj: g, key: "title" }),
-          field({ label: "Text pod nadpisem", obj: g, key: "description", multiline: true }),
-          field({ label: "Malý popisek nad nadpisem", obj: g, key: "eyebrow" }))));
-    requestAnimationFrame(paintGalleryGrid);
-    return view;
+    busy.done();
+    if (!added) return;
+    changed();
+    fullRender();
+    document.getElementById("realizace").scrollIntoView({ behavior: "smooth" });
+    sheet({
+      title: added === 1 ? "Fotka je přidaná" : added + " " + plural(added, "fotka přidána", "fotky přidány", "fotek přidáno"),
+      text: "Nové fotky jsou v galerii označené jako „Nová“. Aby je viděli i ostatní, klepněte dole na Uložit na web.",
+      actions: [
+        { label: "Uložit na web", kind: "btn-primary", onClick: () => setTimeout(onSave, 250) },
+        { label: "Ještě něco upravím" },
+      ],
+    });
   }
 
-  // --- úvod
-  function screenIntro() {
-    const d = state.data.home;
-    return h("div", { class: "screen" },
-      topbar("Úvod webu"),
-      h("section", { class: "card" },
-        field({ label: "Hlavní nadpis – 1. řádek", obj: d, key: "title_line_1" }),
-        field({ label: "Hlavní nadpis – 2. řádek", obj: d, key: "title_line_2" }),
-        field({ label: "Text pod nadpisem", obj: d, key: "description", multiline: true }),
-        imageField({ label: "Hlavní fotka", hint: "Velká fotka hned na začátku webu. Hodí se fotka na výšku.", obj: d, key: "image" })),
-      h("section", { class: "card" },
-        more("Další nastavení",
-          field({ label: "Jméno nad nadpisem", obj: d, key: "eyebrow" }),
-          field({ label: "Název v horním menu", obj: d, key: "brand" }),
-          field({ label: "Název webu ve vyhledávači (Google)", obj: d, key: "seo_title" }),
-          field({ label: "Popis webu ve vyhledávači (Google)", obj: d, key: "seo_description", multiline: true }))));
+  function toastBusy(text) {
+    const label = h("span", null, text);
+    const t = h("div", { class: "cms-ui toast is-busy is-in", role: "status" }, h("span", { class: "spinner light" }), label);
+    document.body.append(t);
+    return { set: v => { label.textContent = v; }, done: () => t.remove() };
   }
 
-  // --- o mně
-  function screenAbout() {
-    const d = state.data.about;
-    if (!Array.isArray(d.paragraphs)) d.paragraphs = [];
-    return h("div", { class: "screen" },
-      topbar("O mně"),
-      h("section", { class: "card" },
-        field({ label: "Nadpis", obj: d, key: "title" }),
-        listEditor({ items: d.paragraphs, label: "Odstavce textu", addLabel: "Přidat odstavec", multiline: true }),
-        field({ label: "Podpis pod textem", obj: d, key: "signature" }),
-        imageField({ label: "Fotka", obj: d, key: "image" })),
-      h("section", { class: "card" },
-        more("Další nastavení", field({ label: "Malý popisek nad nadpisem", obj: d, key: "eyebrow" }))));
+  // ------------------------------------------------------------------ menu, formuláře bez místa na stránce
+
+  function formField({ label, path, multiline = false, type = "text", hint }) {
+    const input = multiline
+      ? h("textarea", { rows: 3, class: "cms-input" })
+      : h("input", { type, class: "cms-input", autocomplete: "off", inputmode: type === "tel" ? "tel" : null });
+    input.value = getAt(path) == null ? "" : getAt(path);
+    input.addEventListener("input", () => { setAt(path, input.value); paintValues(path); if (multiline) autosize(input); changed(); });
+    if (multiline) setTimeout(() => autosize(input), 30);
+    return h("label", { class: "cms-field" }, h("span", { class: "cms-label" }, label), hint && h("span", { class: "cms-hint" }, hint), input);
   }
 
-  // --- služby
-  function screenServices() {
-    const d = state.data.services;
-    if (!Array.isArray(d.items)) d.items = [];
-    const list = h("div", { class: "services" });
-    const paint = () => {
-      list.replaceChildren(...d.items.map((s, i) => {
-        if (!Array.isArray(s.highlights)) s.highlights = [];
-        const move = to => { const [x] = d.items.splice(i, 1); d.items.splice(to, 0, x); changed(); paint(); };
-        return h("section", { class: "card service" },
-          h("div", { class: "service-head" },
-            h("h2", null, "Služba " + (i + 1)),
-            h("div", { class: "service-tools" },
-              h("button", { class: "icon-btn", type: "button", "aria-label": "Posunout výš", disabled: i === 0, onClick: () => move(i - 1) }, icon("up")),
-              h("button", { class: "icon-btn", type: "button", "aria-label": "Posunout níž", disabled: i === d.items.length - 1, onClick: () => move(i + 1) }, icon("down")),
-              h("button", { class: "icon-btn icon-btn-danger", type: "button", "aria-label": "Smazat službu", onClick: async () => {
-                if (await ask({ title: "Smazat službu „" + (s.title || i + 1) + "“?", text: "Služba zmizí z webu po uložení.", ok: "Smazat", danger: true })) { d.items.splice(i, 1); changed(); paint(); }
-              } }, icon("trash")))),
-          field({ label: "Název služby", obj: s, key: "title" }),
-          field({ label: "Popis", obj: s, key: "description", multiline: true }),
-          listEditor({ items: s.highlights, label: "Krátké body pod popisem", addLabel: "Přidat bod", placeholder: "např. Kvalitní kování Blum" }),
-          imageField({ label: "Fotka služby", obj: s, key: "image" }));
-      }),
-      h("button", { class: "btn btn-soft btn-big", type: "button", onClick: () => {
-        d.items.push({ title: "", image: "", description: "", highlights: [] });
-        changed(); paint();
-        setTimeout(() => list.lastElementChild.previousElementSibling?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-      } }, icon("plus"), "Přidat službu"));
-    };
-    paint();
-    return h("div", { class: "screen" },
-      topbar("Služby"),
-      list,
-      h("section", { class: "card" },
-        more("Nadpis a text nad službami",
-          field({ label: "Nadpis", obj: d, key: "title" }),
-          field({ label: "Text pod nadpisem", obj: d, key: "description", multiline: true }),
-          field({ label: "Malý popisek nad nadpisem", obj: d, key: "eyebrow" }))));
+  function openContactForm() {
+    sheet({
+      title: "Kontaktní údaje",
+      content: h("div", { class: "cms-form" },
+        formField({ label: "Telefon", path: "contact.phone_display", type: "tel", hint: "Podle něj se nastaví i tlačítka Zavolat a WhatsApp." }),
+        formField({ label: "E-mail", path: "contact.email", type: "email", hint: "Sem chodí poptávky z formuláře." }),
+        formField({ label: "Adresa", path: "contact.address" }),
+        formField({ label: "IČO", path: "contact.ico" })),
+      actions: [{ label: "Hotovo", kind: "btn-primary" }],
+    });
   }
 
-  // --- kontakt
-  function screenContact() {
-    const d = state.data.contact;
-    return h("div", { class: "screen" },
-      topbar("Kontakt"),
-      h("section", { class: "card" },
-        field({ label: "Telefon", hint: "Tlačítka Zavolat a WhatsApp se nastaví podle tohoto čísla.", obj: d, key: "phone_display", type: "tel", inputmode: "tel" }),
-        field({ label: "E-mail", hint: "Na tento e-mail chodí i poptávky z formuláře na webu.", obj: d, key: "email", type: "email", inputmode: "email" }),
-        field({ label: "Adresa", obj: d, key: "address" }),
-        field({ label: "IČO", obj: d, key: "ico", inputmode: "numeric" })),
-      h("section", { class: "card" },
-        more("Texty v sekci Kontakt",
-          field({ label: "Nadpis", obj: d, key: "title" }),
-          field({ label: "Text pod nadpisem", obj: d, key: "description", multiline: true }),
-          field({ label: "Malý popisek nad nadpisem", obj: d, key: "eyebrow" }))));
+  function openSeoForm() {
+    sheet({
+      title: "Jak se web zobrazí v Googlu",
+      text: "Titulek a krátký popis, které lidé uvidí ve výsledcích vyhledávání.",
+      content: h("div", { class: "cms-form" },
+        formField({ label: "Titulek", path: "home.seo_title" }),
+        formField({ label: "Popis", path: "home.seo_description", multiline: true })),
+      actions: [{ label: "Hotovo", kind: "btn-primary" }],
+    });
   }
 
-  const SCREENS = {
-    "#/": screenHome, "": screenHome,
-    [ROUTE.gallery]: screenGallery, [ROUTE.home]: screenIntro, [ROUTE.about]: screenAbout,
-    [ROUTE.services]: screenServices, [ROUTE.contact]: screenContact,
-  };
-
-  // ------------------------------------------------------------------ rámec aplikace
-
-  let saveBar = null, statusBar = null, main = null;
-
-  function shell() {
-    main = h("main", { class: "main" });
-    statusBar = h("div", { class: "status-bar" });
-    saveBar = h("div", { class: "save-bar", "aria-live": "polite" });
-    app.replaceChildren(statusBar, main, saveBar);
+  function openHelp() {
+    sheet({
+      title: "Takhle upravíte svůj web",
+      content: h("ol", { class: "cms-help" },
+        h("li", null, h("span", { class: "cms-help-ico" }, icon("camera")), h("span", null, h("b", null, "Nové fotky"), " přidáte tlačítkem ", h("b", null, "Přidat fotky"), " dole.")),
+        h("li", null, h("span", { class: "cms-help-ico" }, icon("pencil")), h("span", null, h("b", null, "Text nebo fotku"), " změníte tak, že na ni klepnete. Co jde upravit, má kolem sebe čárkovaný rámeček.")),
+        h("li", null, h("span", { class: "cms-help-ico" }, icon("check")), h("span", null, "Nakonec klepněte na ", h("b", null, "Uložit na web"), ". Za 1–2 minuty to uvidí všichni."))),
+      actions: [{ label: "Jdeme na to", kind: "btn-primary" }],
+    });
   }
 
-  let currentRoute = null;
-  function render(force = true) {
-    const route = SCREENS[location.hash] ? location.hash : "#/";
-    if (!force && main && route === currentRoute) return;
-    currentRoute = route;
-    if (!main) shell();
-    galleryGrid = null;
-    const screen = (SCREENS[location.hash] || screenHome)();
-    main.replaceChildren(screen);
-    window.scrollTo(0, 0);
+  function openMenu() {
+    const dirty = dirtyFiles().length > 0;
+    let s = null;
+    const row = (ic, label, onClick, cls = "") => h("button", { class: "cms-menu-row " + cls, type: "button", onClick: () => { s.close(); onClick(); } }, icon(ic), h("span", null, label));
+    s = sheet({
+      title: "Možnosti",
+      content: h("div", { class: "cms-menu" },
+        row("phone", "Kontaktní údaje (telefon, e-mail)", openContactForm),
+        row("search", "Jak se web zobrazí v Googlu", openSeoForm),
+        row("help", "Jak upravovat web", openHelp),
+        row("ext", "Otevřít web, jak ho vidí ostatní", () => window.open(SITE_ROOT.href, "_blank", "noopener")),
+        dirty && row("undo", "Zahodit neuložené změny", onDiscard, "is-danger"),
+        row("logout", "Odhlásit se", logout),
+        h("p", { class: "cms-menu-user" }, CFG.isTest ? "Testovací verze · " : "", state.user ? (state.user.email || state.user.name) : "")),
+      actions: [{ label: "Zavřít" }],
+    });
+  }
+
+  // ------------------------------------------------------------------ spodní lišta a stav nasazení
+
+  let bar = null, statusBar = null;
+
+  function buildChrome() {
+    document.querySelectorAll(".cms-chrome").forEach(n => n.remove());
+    statusBar = h("div", { class: "cms-ui cms-chrome status-bar" });
+    bar = h("div", { class: "cms-ui cms-chrome cms-bar" });
+    document.body.append(statusBar, bar);
+    document.body.classList.add("cms-on");
     renderSaveBar();
     renderStatus();
   }
@@ -966,21 +1085,32 @@
   }
 
   function renderSaveBar() {
-    if (!saveBar) return;
+    if (!bar) return;
     const dirty = dirtyFiles();
     document.body.classList.toggle("has-changes", dirty.length > 0);
-    if (!dirty.length) { saveBar.replaceChildren(); saveBar.classList.remove("is-in"); return; }
-    saveBar.classList.add("is-in");
-    saveBar.replaceChildren(h("div", { class: "save-inner" },
-      h("div", { class: "save-text" }, h("b", null, "Neuloženo"), h("small", null, dirty.map(n => SECTION[n]).join(", "))),
-      h("button", { class: "btn btn-ghost", type: "button", onClick: onDiscard }, "Zahodit"),
-      h("button", { class: "btn btn-primary", type: "button", onClick: onSave, disabled: state.saving }, icon("check"), "Uložit na web")));
+    const picker = filePicker({ multiple: true, onFiles: addGalleryPhotos });
+    const menuBtn = h("button", { class: "icon-btn cms-bar-menu", type: "button", "aria-label": "Možnosti", onClick: openMenu }, icon("menu"));
+    if (!dirty.length) {
+      bar.replaceChildren(h("div", { class: "cms-bar-inner" },
+        menuBtn,
+        h("button", { class: "btn btn-primary cms-bar-main", type: "button", onClick: () => picker.click() }, icon("camera"), "Přidat fotky"),
+        picker));
+      return;
+    }
+    bar.replaceChildren(h("div", { class: "cms-bar-inner" },
+      h("div", { class: "cms-bar-note" },
+        h("span", null, h("span", { class: "dot" }), "Neuloženo: ", dirty.map(n => SECTION[n]).join(", ")),
+        h("button", { class: "cms-link", type: "button", onClick: onDiscard }, "Zahodit")),
+      menuBtn,
+      h("button", { class: "icon-btn cms-bar-photo", type: "button", "aria-label": "Přidat fotky", onClick: () => picker.click() }, icon("camera")),
+      h("button", { class: "btn btn-primary cms-bar-main", type: "button", onClick: onSave, disabled: state.saving }, icon("check"), "Uložit na web"),
+      picker));
   }
 
   function renderStatus() {
     if (!statusBar) return;
     const p = state.publish;
-    statusBar.className = "status-bar";
+    statusBar.className = "cms-ui cms-chrome status-bar";
     document.body.classList.toggle("has-status", !!p);
     if (!p) { statusBar.replaceChildren(); return; }
     statusBar.classList.add("is-in", "is-" + p.status);
@@ -988,17 +1118,18 @@
     if (p.status === "building") {
       statusBar.replaceChildren(h("span", { class: "spinner" }), h("span", null, "Uloženo. Web se aktualizuje, obvykle 1–2 minuty."));
     } else if (p.status === "done") {
-      statusBar.replaceChildren(icon("check"), h("span", null, "Změny jsou na webu. ", h("a", { href: SITE_ROOT.href, target: "_blank", rel: "noopener" }, "Zobrazit web")), close);
+      statusBar.replaceChildren(icon("check"), h("span", null, "Hotovo, změny vidí všichni. ", h("a", { href: SITE_ROOT.href, target: "_blank", rel: "noopener" }, "Otevřít web")), close);
     } else {
       statusBar.replaceChildren(icon("clock"), h("span", null, "Uloženo, ale aktualizace webu trvá déle než obvykle. Zkontrolujte web za pár minut."), close);
     }
   }
 
   async function onDiscard() {
-    const ok = await ask({ title: "Zahodit neuložené změny?", text: "Vrátí se poslední uložená verze webu.", ok: "Zahodit změny", danger: true });
+    const ok = await ask({ title: "Zahodit neuložené změny?", text: "Web se vrátí do stavu, v jakém je teď pro návštěvníky.", ok: "Zahodit změny", danger: true });
     if (!ok) return;
     discardAll();
-    render();
+    fullRender();
+    renderSaveBar();
     toast("Změny jsou zahozené.");
   }
 
@@ -1008,7 +1139,7 @@
     if (problems.length) {
       let s = null;
       const content = h("ul", { class: "problems" }, problems.map(([name, msg]) =>
-        h("li", null, h("a", { href: ROUTE[name], onClick: () => s && s.close() }, msg))));
+        h("li", null, h("a", { href: ANCHOR[name], onClick: () => s && s.close() }, msg))));
       s = sheet({ title: "Ještě je potřeba doplnit", content, actions: [{ label: "Rozumím", kind: "btn-primary" }] });
       return;
     }
@@ -1020,7 +1151,8 @@
       const sha = await saveAll(msg => { label.textContent = msg; });
       progressSheet.close();
       state.saving = false;
-      render();
+      fullRender();
+      renderSaveBar();
       if (sha) watchDeploy(sha);
     } catch (e) {
       progressSheet.close();
@@ -1030,7 +1162,7 @@
       if (e instanceof AuthError) {
         sheet({
           title: "Přihlášení vypršelo",
-          text: "Vaše změny zůstaly uložené v tomto zařízení. Po přihlášení je najdete zpátky a stačí znovu kliknout na Uložit.",
+          text: "Vaše změny zůstaly uložené v tomto zařízení. Po přihlášení je najdete zpátky a stačí znovu klepnout na Uložit.",
           actions: [{ label: "Přihlásit se znovu", kind: "btn-primary", onClick: () => auth.login() }],
           dismissable: false,
         });
@@ -1059,52 +1191,60 @@
       if (!ok) return;
     }
     auth.clear();
-    location.hash = "";
+    editing = false;
+    decorate();
+    document.querySelectorAll(".cms-chrome").forEach(n => n.remove());
+    bar = statusBar = null;
+    document.body.classList.remove("cms-on", "has-changes", "has-status");
     renderLogin();
   }
 
-  // ------------------------------------------------------------------ přihlašovací a chybové obrazovky
+  // ------------------------------------------------------------------ přihlášení, načítání, chyby (přes stránku)
+
+  let overlay = null;
+  function showOverlay(...children) {
+    if (overlay) overlay.remove();
+    overlay = h("div", { class: "cms-ui cms-overlay" }, h("div", { class: "cms-overlay-card" }, children));
+    document.body.append(overlay);
+    document.documentElement.classList.add("cms-locked");
+  }
+  function hideOverlay() {
+    if (overlay) overlay.remove();
+    overlay = null;
+    document.documentElement.classList.remove("cms-locked");
+  }
+  const brand = () => h("div", { class: "brand" }, h("span", { class: "brand-mark" }, "W"), h("span", { class: "brand-name" }, "Webyss", h("b", null, " Admin")));
 
   function renderLogin(message = "") {
-    main = null;
-    currentRoute = null;
-    app.replaceChildren(h("div", { class: "login" },
-      h("div", { class: "login-card" },
-        h("div", { class: "brand brand-lg" }, h("span", { class: "brand-mark" }, "W"), h("span", { class: "brand-name" }, "Webyss", h("b", null, " Admin"))),
-        CFG.isTest && h("span", { class: "tag" }, "Testovací verze"),
-        h("h1", null, "Správa webu"),
-        h("p", { class: "login-site" }, CFG.siteName),
-        message && h("p", { class: "login-msg" }, icon("alert"), message),
-        h("button", { class: "btn btn-primary btn-big", type: "button", onClick: e => { e.currentTarget.disabled = true; e.currentTarget.textContent = "Přesměrovávám…"; auth.login(); } }, "Přihlásit se"),
-        h("p", { class: "login-help" }, "Přihlásíte se svým účtem Google nebo e-mailem, na který vám přišla pozvánka."))));
+    showOverlay(
+      brand(),
+      CFG.isTest && h("span", { class: "tag" }, "Testovací verze"),
+      h("h1", null, "Správa webu"),
+      h("p", { class: "login-site" }, CFG.siteName),
+      message && h("p", { class: "login-msg" }, icon("alert"), message),
+      h("button", { class: "btn btn-primary btn-big", type: "button", onClick: e => { e.currentTarget.disabled = true; e.currentTarget.textContent = "Přesměrovávám…"; auth.login(); } }, "Přihlásit se"),
+      h("p", { class: "login-help" }, "Přihlásíte se svým účtem Google nebo e-mailem, na který vám přišla pozvánka."));
   }
-
   function renderLoading(text) {
-    main = null;
-    currentRoute = null;
-    app.replaceChildren(h("div", { class: "loading" }, h("span", { class: "spinner big" }), h("p", null, text)));
+    showOverlay(h("span", { class: "spinner big" }), h("p", { class: "login-help" }, text));
   }
-
   function renderFatal(e) {
-    main = null;
-    currentRoute = null;
     const noAccess = e && (e.status === 403 || e.status === 404);
-    app.replaceChildren(h("div", { class: "login" },
-      h("div", { class: "login-card" },
-        icon("alert", "fatal-ico"),
-        h("h1", null, noAccess ? "K tomuto webu nemáte přístup" : "Obsah webu se nepodařilo načíst"),
-        h("p", { class: "login-help" }, noAccess
-          ? "Požádejte správce webu o pozvánku na e-mail, kterým se přihlašujete."
-          : (e instanceof NetError ? e.message : "Zkuste to prosím za chvíli znovu.")),
-        e && e.message && !(e instanceof NetError) && h("p", { class: "login-detail" }, e.message),
-        h("button", { class: "btn btn-primary btn-big", type: "button", onClick: () => location.reload() }, "Zkusit znovu"),
-        h("button", { class: "btn btn-link", type: "button", onClick: () => { auth.clear(); renderLogin(); } }, "Přihlásit se jiným účtem"))));
+    showOverlay(
+      icon("alert", "fatal-ico"),
+      h("h1", null, noAccess ? "K tomuto webu nemáte přístup" : "Obsah webu se nepodařilo načíst"),
+      h("p", { class: "login-help" }, noAccess
+        ? "Požádejte správce webu o pozvánku na e-mail, kterým se přihlašujete."
+        : (e instanceof NetError ? e.message : "Zkuste to prosím za chvíli znovu.")),
+      e && e.message && !(e instanceof NetError) && h("p", { class: "login-detail" }, e.message),
+      h("button", { class: "btn btn-primary btn-big", type: "button", onClick: () => location.reload() }, "Zkusit znovu"),
+      h("button", { class: "btn btn-link", type: "button", onClick: () => { auth.clear(); renderLogin(); } }, "Přihlásit se jiným účtem"));
   }
 
   // ------------------------------------------------------------------ start
 
   window.addEventListener("beforeunload", e => {
-    if (main && dirtyFiles().length) { saveDraft(); e.preventDefault(); e.returnValue = ""; }
+    if (editing && dirtyFiles().length) { saveDraft(); e.preventDefault(); e.returnValue = ""; }
   });
 
   async function boot() {
@@ -1119,9 +1259,14 @@
       await loadAll();
       state.user = auth.user();
       const restored = await restoreDraft();
-      window.addEventListener("hashchange", () => render(false));
-      render();
+      editing = true;
+      hideOverlay();
+      fullRender();
+      buildChrome();
       if (restored) toast("Obnovili jsme vaše neuložené změny.");
+      let seen = false;
+      try { seen = localStorage.getItem("webyss-help-seen") === "1"; localStorage.setItem("webyss-help-seen", "1"); } catch {}
+      if (!seen) openHelp();
     } catch (e) {
       if (e instanceof AuthError) return renderLogin(e.message === "expired" ? "Přihlášení vypršelo. Přihlaste se prosím znovu." : "");
       console.error(e);
@@ -1129,5 +1274,6 @@
     }
   }
 
-  boot();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
+  else boot();
 })();

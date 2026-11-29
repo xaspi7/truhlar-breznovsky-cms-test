@@ -1,0 +1,20 @@
+---
+// Jedna fotka v galerii realizací. Používá ji web i správa webu (jako šablonu nové fotky).
+interface Props {
+  src: string;
+  index: number;
+}
+const { src, index } = Astro.props;
+---
+<div
+  data-cms-item
+  data-cms-img-area
+  data-index={index}
+  @click="openGallery(Number($el.dataset.index))"
+  class="break-inside-avoid block group relative overflow-hidden rounded-sm shadow-sm hover:shadow-xl transition-all duration-300 cursor-zoom-in bg-stone-100"
+>
+  <img src={src} data-cms-img="." alt={`Realizace ${index + 1}`} class="w-full h-auto object-cover transform transition-transform duration-700 group-hover:scale-105" loading="lazy">
+  <div class="absolute inset-0 bg-stone-900/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
+    <span class="text-white font-serif text-lg tracking-wider border-b border-accent pb-1 transform translate-y-4 group-hover:translate-y-0 transition-transform duration-300">Zvětšit foto</span>
+  </div>
+</div>

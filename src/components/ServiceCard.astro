@@ -1,0 +1,27 @@
+---
+// Karta jedné služby. Používá ji web i správa webu (jako šablonu nové služby).
+import { mediaPath } from "../lib/media";
+
+interface Props {
+  service: { title: string; image: string; description: string; highlights: string[] };
+  admin?: boolean;
+}
+const { service, admin = false } = Astro.props;
+---
+<div data-cms-item class="group border border-stone-900/5 hover:border-accent/30 bg-white transition-all hover:shadow-2xl hover:-translate-y-1 rounded-sm overflow-hidden">
+  <div data-cms-img-area class="aspect-[4/3] overflow-hidden relative">
+    <img src={mediaPath(service.image)} data-cms-img=".image" data-cms-label="Fotka služby" alt={service.title} class="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-700" loading="lazy">
+  </div>
+  <div class="p-8 text-left">
+    <h3 data-cms-text=".title" data-cms-label="Název služby" class="text-2xl font-serif mb-4 text-stone-900">{service.title}</h3>
+    <p data-cms-text=".description" data-cms-label="Popis služby" data-cms-multiline class="text-stone-900/70 text-sm mb-6">{service.description}</p>
+    <ul data-cms-list=".highlights" data-cms-add="Přidat bod" class="text-sm space-y-2 text-stone-900/80">
+      {(service.highlights || []).map((highlight) => (
+        <li data-cms-item class="flex items-center gap-2"><span class="w-1.5 h-1.5 bg-accent rounded-full shrink-0"></span><span data-cms-text="." data-cms-label="Bod u služby">{highlight}</span></li>
+      ))}
+      {admin && (
+        <template data-cms-proto><li data-cms-item class="flex items-center gap-2"><span class="w-1.5 h-1.5 bg-accent rounded-full shrink-0"></span><span data-cms-text="." data-cms-label="Bod u služby"></span></li></template>
+      )}
+    </ul>
+  </div>
+</div>
