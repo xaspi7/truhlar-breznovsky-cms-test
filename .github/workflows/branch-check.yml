@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -25,8 +25,10 @@ jobs:
           for f in src/data/*.json; do node -e "JSON.parse(require('fs').readFileSync('$f','utf8'))" || { echo "Neplatný JSON: $f"; exit 1; }; done
       - run: npm ci
       - run: npm run build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist
-          path: dist
-          retention-days: 3
+      - name: Publish build output to ci-dist branch (for previews)
+        run: |
+          cd dist
+          git init -q -b ci-dist
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m "Build of ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" ci-dist
