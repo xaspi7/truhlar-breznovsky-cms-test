@@ -211,6 +211,7 @@ body.has-changes .status-bar { bottom: calc(122px + var(--cms-safe-b)); }
 .sheet-backdrop.is-top { align-items: flex-start; background: rgba(24, 18, 12, 0); }
 .sheet-backdrop.is-top.is-in { background: rgba(24, 18, 12, .18); }
 .sheet-backdrop.is-top .sheet { border-radius: 0 0 24px 24px; padding: calc(14px + var(--cms-safe-t)) 18px 16px; transform: translateY(-100%); box-shadow: 0 12px 40px rgba(0, 0, 0, .25); }
+.sheet-backdrop.is-top.is-in .sheet { transform: none; }
 .sheet-backdrop.is-top .sheet-grip { display: none; }
 .sheet-backdrop.is-top .sheet-actions { grid-template-columns: 1fr; }
 @media (min-width: 600px) {

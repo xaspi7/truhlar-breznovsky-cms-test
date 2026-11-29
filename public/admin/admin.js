@@ -811,7 +811,9 @@
     arr.push(blank);
     changed();
     fullRender();
-    const items = list.querySelectorAll(":scope > [data-cms-item]");
+    // Seznam mohl být při překreslení nahrazen (např. body uvnitř karty služby) – najdeme ten aktuální.
+    const fresh = [...document.querySelectorAll("[data-cms-list][data-cms-path]")].find(el => el.dataset.cmsPath === path) || list;
+    const items = fresh.querySelectorAll(":scope > [data-cms-item]");
     const node = items[items.length - 1];
     if (!node) return;
     node.scrollIntoView({ behavior: "smooth", block: "center" });
