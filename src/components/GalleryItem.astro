@@ -3,18 +3,14 @@
 interface Props {
   src: string;
   index: number;
-  // Fotky za prvními několika se ukážou až po kliknutí na „Zobrazit všechny fotky“.
-  later?: boolean;
 }
-const { src, index, later = false } = Astro.props;
+const { src, index } = Astro.props;
 ---
 <div
   data-cms-item
   data-cms-img-area
   data-index={index}
   @click="openGallery(Number($el.dataset.index))"
-  x-show={later ? "showAll" : undefined}
-  x-cloak={later ? "" : undefined}
   class="break-inside-avoid block group relative overflow-hidden rounded-sm shadow-sm hover:shadow-xl transition-all duration-300 cursor-zoom-in bg-stone-100"
 >
   <img src={src} data-cms-img="." alt={`Realizace ${index + 1}`} class="w-full h-auto object-cover transform transition-transform duration-700 group-hover:scale-105" loading="lazy">
