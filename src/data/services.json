@@ -4,21 +4,21 @@
   "description": "Každý kus je originál. Nepoužívám šablony, ale naslouchám prostoru a vašim potřebám.",
   "items": [
     {
-      "title": "Kuchyně na míru",
-      "image": "/images/08.jpg",
-      "description": "Srdce domova, které funguje. Ergonomické, odolné a navržené tak, aby se v nich žilo, nejen vařilo.",
-      "highlights": [
-        "Kvalitní kování Blum",
-        "Pracovní desky kámen/masiv"
-      ]
-    },
-    {
       "title": "Vestavěné skříně",
       "image": "/images/03.jpg",
       "description": "Využití každého centimetru. Chytré úložné systémy do nik, podkroví i volného prostoru.",
       "highlights": [
         "Posuvné i křídlové systémy",
         "Vnitřní organizéry"
+      ]
+    },
+    {
+      "title": "Kuchyně na míru",
+      "image": "/images/08.jpg",
+      "description": "Srdce domova, které funguje. Ergonomické, odolné a navržené tak, aby se v nich žilo, nejen vařilo.",
+      "highlights": [
+        "Kvalitní kování Blum",
+        "Pracovní desky kámen/masiv"
       ]
     },
     {
