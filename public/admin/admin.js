@@ -1120,7 +1120,7 @@
     statusBar.classList.add("is-in", "is-" + p.status);
     const close = h("button", { class: "status-close", type: "button", "aria-label": "Zavřít", onClick: () => { state.publish = null; renderStatus(); } }, "×");
     if (p.status === "building") {
-      statusBar.replaceChildren(h("span", { class: "spinner" }), h("span", null, "Uloženo. Web se aktualizuje, obvykle 1–2 minuty."));
+      statusBar.replaceChildren(icon("check"), h("span", null, h("b", null, "Uloženo. "), "Na webu se to samo objeví do 1–2 minut. Nemusíte čekat, stránku můžete klidně zavřít."), close);
     } else if (p.status === "done") {
       statusBar.replaceChildren(icon("check"), h("span", null, "Hotovo, změny vidí všichni. ", h("a", { href: SITE_ROOT.href, target: "_blank", rel: "noopener" }, "Otevřít web")), close);
     } else {
