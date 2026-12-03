@@ -17,6 +17,8 @@ interface Props {
 const { admin = false } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/+$/, "") + "/";
 const galleryImages = gallery.images.map(mediaPath);
+// Na webu se nejdřív ukáže jen pár fotek, ať se na mobilu nescrolluje donekonečna.
+const GALLERY_PREVIEW = 8;
 const phoneForLinks = contact.phone_display.replace(/[^+\d]/g, "");
 const whatsappPhone = contact.phone_display.replace(/\D/g, "");
 const emptyService = { title: "", image: "", description: "", highlights: [] };
@@ -182,7 +184,7 @@ const emptyService = { title: "", image: "", description: "", highlights: [] };
             data-images={JSON.stringify(galleryImages)}
             x-init="images = JSON.parse($el.dataset.images)"
             x-data="{
-                open: false, activeImage: '', activeIndex: 0, touchStartX: 0, touchEndX: 0,
+                open: false, showAll: false, activeImage: '', activeIndex: 0, touchStartX: 0, touchEndX: 0,
                 images: [],
                 openGallery(index) { this.activeImage = this.images[index]; this.activeIndex = index; this.open = true; document.body.style.overflow = 'hidden'; },
                 closeGallery() { this.open = false; document.body.style.overflow = 'auto'; },
@@ -200,10 +202,15 @@ const emptyService = { title: "", image: "", description: "", highlights: [] };
                     <p data-cms-text="gallery.description" data-cms-label="Text pod nadpisem galerie" data-cms-multiline class="text-stone-900/70">{gallery.description}</p>
                 </div>
                 <!-- Masonry Grid -->
-                <div data-cms-list="gallery.images" data-cms-gallery class="columns-1 md:columns-2 lg:columns-3 gap-8 space-y-8">
-                    {galleryImages.map((img, index) => <GalleryItem src={img} index={index} />)}
+                <div data-cms-list="gallery.images" data-cms-gallery class="columns-2 lg:columns-3 gap-3 md:gap-8 space-y-3 md:space-y-8">
+                    {galleryImages.map((img, index) => <GalleryItem src={img} index={index} later={!admin && index >= GALLERY_PREVIEW} />)}
                     {admin && <template data-cms-proto><GalleryItem src="" index={0} /></template>}
                 </div>
+                {!admin && galleryImages.length > GALLERY_PREVIEW && (
+                    <div class="text-center mt-10" x-show="!showAll">
+                        <button type="button" @click="showAll = true" class="inline-block px-8 py-3 bg-stone-900 text-white uppercase tracking-widest text-sm hover:bg-accent transition-colors rounded-full font-bold">Zobrazit všechny fotky ({galleryImages.length})</button>
+                    </div>
+                )}
                 <div class="text-center mt-12">
                     <a href="#kontakt" class="inline-block px-8 py-3 border border-stone-900 text-stone-900 uppercase tracking-widest text-sm hover:bg-stone-900 hover:text-white transition-colors rounded-full font-bold">Mám zájem o podobnou realizaci</a>
                 </div>
